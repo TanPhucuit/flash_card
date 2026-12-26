@@ -1,7 +1,7 @@
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppData, VocabularySet } from "../types";
 import { clearPendingChanges, hasUnsyncedChanges, loadAppData, loadPendingChanges, saveAppData, setUnsyncedChanges, STORAGE_KEY, updatePendingChanges } from "../utils/storage";
-import { mergeAppData } from "../utils/mergeData";
+import { adoptCloudData, mergeAppData } from "../utils/mergeData";
 import { loadFromGoogleSheet, saveToGoogleSheet } from "../utils/cloudSync";
 import { syncStarSets } from "../utils/starSets";
 import { syncSetLists } from "../utils/setLists";
@@ -48,10 +48,10 @@ export function useAppData() {
   }, [data]);
 
   /**
-   * Đồng bộ TOÀN BỘ dữ liệu từ vựng với Google Sheet. Chỉ chạy ở hai thời điểm:
-   * lúc mở web và khi người dùng bấm nút "Đồng bộ" trong Settings — không còn
-   * lưu sau mỗi thao tác, thử lại nền, hay làm mới định kỳ (mỗi cái là một
-   * request, và dữ liệu ~1,5MB).
+   * Đồng bộ TOÀN BỘ dữ liệu từ vựng với Google Sheet. Chạy lúc mở web, khi bấm
+   * "Đồng bộ", và ở các mốc bên dưới (xong lượt học, thêm/xoá từ, rời/quay lại
+   * tab, có mạng lại) — không lưu sau từng câu trả lời, không chạy định kỳ (mỗi
+   * lần là một request, và dữ liệu ~1,5MB).
    *
    *  - Máy không có thay đổi chưa đồng bộ: lấy bản cloud (thấy được những gì
    *    thiết bị khác vừa làm), không cần ghi gì.
@@ -59,9 +59,15 @@ export function useAppData() {
    *  - Vừa reset/nhập file/xoá hết: bản trên máy là bản đúng, đẩy lên thay thế.
    */
   const syncingRef = useRef(false);
+  const rerunRef = useRef(false);
+  const lastAttemptRef = useRef(0);
   const syncNow = useCallback(async (): Promise<boolean> => {
-    if (syncingRef.current) return false;
+    if (syncingRef.current) {
+      rerunRef.current = true;
+      return false;
+    }
     syncingRef.current = true;
+    lastAttemptRef.current = Date.now();
     setSyncState("loading");
     let stage: "load" | "save" = "load";
     try {
@@ -75,7 +81,7 @@ export function useAppData() {
       }
       const pending = loadPendingChanges();
       const dirty = hasUnsyncedChanges();
-      const next = syncDerivedData(pending.replace ? local : dirty ? mergeAppData(cloud, local, pending) : cloud);
+      const next = syncDerivedData(pending.replace ? local : dirty ? mergeAppData(cloud, local, pending) : adoptCloudData(cloud, local));
       // Không đổi gì thì không thay state: cập nhật sẽ làm trang đang mở dựng lại.
       let base = local;
       if (next !== local && JSON.stringify(next) !== JSON.stringify(local)) {
@@ -107,12 +113,44 @@ export function useAppData() {
       return false;
     } finally {
       syncingRef.current = false;
+      // Có yêu cầu đến trong lúc đang chạy: chạy thêm một lượt, nếu không thay
+      // đổi đó nằm lại trên máy này.
+      if (rerunRef.current) {
+        rerunRef.current = false;
+        if (hasUnsyncedChanges()) window.setTimeout(() => void syncNow(), 0);
+      }
     }
   }, []);
 
   // Mở web = một lần đồng bộ.
   useEffect(() => {
     void syncNow();
+  }, [syncNow]);
+
+  // Xong một lượt học, thêm/xoá set hoặc từ, gắn/bỏ sao: đẩy lên để máy kia thấy.
+  const shape = `${data.results.length}:${data.lists.length}:${data.sets.length}:${data.sets.reduce((sum, set) => sum + set.cards.length, 0)}`;
+  useEffect(() => {
+    if (!hasUnsyncedChanges()) return;
+    const timer = window.setTimeout(() => void syncNow(), 3000);
+    return () => window.clearTimeout(timer);
+  }, [shape, syncNow]);
+
+  // Điện thoại giữ tab sống nhiều ngày nên "lúc mở web" hiếm khi xảy ra: đẩy lên
+  // khi rời tab, kéo về khi quay lại.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (hasUnsyncedChanges()) void syncNow();
+      else if (document.visibilityState === "visible" && Date.now() - lastAttemptRef.current > 60_000 && !window.location.pathname.startsWith("/study/")) void syncNow();
+    };
+    const onOnline = () => {
+      if (hasUnsyncedChanges()) void syncNow();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", onOnline);
+    };
   }, [syncNow]);
 
   const setData = useCallback<Dispatch<SetStateAction<AppData>>>((nextOrUpdater) => {
@@ -149,8 +187,8 @@ export function useAppData() {
       setSyncState("error");
       setSyncError(STORAGE_FAILED_MESSAGE);
     }
-    // Chỉ đánh dấu "có thay đổi chưa đồng bộ" — KHÔNG gọi mạng. Lên cloud ở lần
-    // mở web kế tiếp hoặc khi bấm "Đồng bộ".
+    // Ở đây chỉ đánh dấu "có thay đổi chưa đồng bộ"; các effect phía trên quyết
+    // định lúc nào gọi mạng.
     setUnsyncedChanges(true);
     setUnsynced(true);
     setReactData(next);

@@ -29,6 +29,11 @@ const starCardId = (sourceCardId: string) => `star:${sourceCardId}`;
 const sourceCardIdOf = (starredCardId: string) =>
   starredCardId.startsWith("star:") ? starredCardId.slice("star:".length) : null;
 
+function sameCards(a: VocabularyCard[], b: VocabularyCard[]): boolean {
+  const key = (card: VocabularyCard) => JSON.stringify(card, Object.keys(card).sort());
+  return a.length === b.length && a.every((card, index) => key(card) === key(b[index]));
+}
+
 /**
  * Dựng lại các set sao từ toàn bộ thẻ đang được gắn sao.
  *
@@ -85,7 +90,7 @@ export function syncStarSets(data: AppData): AppData {
     // Dùng lại id của set sao cũ ở cùng vị trí: kết quả học (results) trỏ theo
     // setId, đổi id là mất sạch lịch sử của set đó.
     const previous = existingStarSets[index];
-    return {
+    const next: VocabularySet = {
       id: previous?.id ?? `star-set-${index + 1}`,
       title: starSetTitle(index),
       description: "Các từ bạn đánh dấu là khó nhớ. Danh sách này tự cập nhật.",
@@ -110,6 +115,9 @@ export function syncStarSets(data: AppData): AppData {
       updatedAt: now,
       lastStudiedAt: previous?.lastStudiedAt,
     };
+    // Không đổi gì thì giữ nguyên bản cũ: đóng dấu updatedAt mới ở mỗi lần dựng
+    // lại khiến set sao cũ trên máy này luôn "thắng" bản học trên máy khác.
+    return previous && sameCards(previous.cards, next.cards) ? previous : next;
   });
 
   const removedStarSetIds = new Set(

@@ -6,8 +6,8 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString("vi-VN", { hour: 
 
 /**
  * Một lần đồng bộ cho TOÀN BỘ dữ liệu: bộ từ vựng, kết quả học (cùng một tab
- * Google Sheet) và lịch sử làm bài Reading (tab riêng). Đây, cộng với lần tự
- * đồng bộ lúc mở web, là hai thời điểm DUY NHẤT web gọi Google Sheet.
+ * Google Sheet) và lịch sử làm bài Reading (tab riêng). Bộ từ vựng còn tự đồng
+ * bộ ở các mốc nêu trong useAppData.
  */
 function useSyncAll(api: DataApi, reading: ReadingDataApi) {
   const [running, setRunning] = useState(false);
@@ -57,9 +57,8 @@ export function SyncAllCard({ api, reading }: { api: DataApi; reading: ReadingDa
     <Card className="space-y-md">
       <h2 className="font-headline-md text-headline-md">Đồng bộ dữ liệu</h2>
       <p className="text-sm text-on-surface-variant dark:text-white/70">
-        Web chỉ đồng bộ với Google Sheet <strong>khi mở trang</strong> và <strong>khi bấm nút này</strong> — không tự đồng bộ liên tục.
-        Làm xong ở máy này, hãy bấm đồng bộ trước khi sang máy khác để máy kia thấy kết quả. Nút đồng bộ cả bộ từ vựng, kết quả học
-        lẫn lịch sử Reading.
+        Bộ từ và kết quả học tự đồng bộ khi <strong>mở trang</strong>, <strong>học xong một lượt</strong>, <strong>thêm hoặc xoá từ</strong>,
+        và khi <strong>rời hoặc quay lại tab</strong>. Nút này đồng bộ ngay cả bộ từ vựng, kết quả học lẫn lịch sử Reading.
       </p>
       <Button disabled={busy} onClick={() => void run()}>
         <Icon name="sync" className={busy ? "animate-spin" : ""} /> {busy ? "Đang đồng bộ..." : "Đồng bộ ngay"}
